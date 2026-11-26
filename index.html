@@ -1159,8 +1159,8 @@
     var id = slug(name);
     var w = num(document.getElementById("w-" + id).value);
     var reps = [1, 2, 3].map(function (n) { return num(document.getElementById("r" + n + "-" + id).value); });
-    if (w == null || w <= 0 || reps.some(function (r) { return r == null || r < 1 || !Number.isInteger(r); })) {
-      setMsg(id, "Enter the weight and whole-number reps for all three sets.", "err"); render(); return;
+    if (w == null || w < 0 || reps.some(function (r) { return r == null || r < 1 || !Number.isInteger(r); })) {
+      setMsg(id, "Enter the weight (0 for bodyweight) and whole-number reps for all three sets.", "err"); render(); return;
     }
     var before = liftInfo(name).prev;
     store.lifts.push({ date: todayISO(), lift: name, weight: w, reps: reps, synced: false, seq: 1000000 + store.uid++ });
