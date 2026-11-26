@@ -57,6 +57,21 @@ function doPost(e) {
       sh.getRange(r, 1, 1, req.row.length).setValues([req.row]);
       return out_({ ok: true });
     }
+    if (req.action === "replace") {
+      // Saving a lift again on the same day overwrites that day's row (the latest one) instead of adding another.
+      if (req.tab !== "Lifts" || !Array.isArray(req.row)) return out_({ ok: false, error: "bad replace request" });
+      var ls = sheet_(ss, "Lifts"), lastRow = ls.getLastRow(), target = 0;
+      if (lastRow >= 2) {
+        var keys = ls.getRange(2, 1, lastRow - 1, 2).getDisplayValues();
+        for (var k = keys.length - 1; k >= 0; k--) {
+          if (keys[k][0] === String(req.row[0]) && keys[k][1].trim().toLowerCase() === String(req.row[1]).trim().toLowerCase()) { target = k + 2; break; }
+        }
+      }
+      if (!target) target = lastRow + 1;
+      ls.getRange(target, 1).setNumberFormat("@");
+      ls.getRange(target, 1, 1, req.row.length).setValues([req.row]);
+      return out_({ ok: true, replaced: target <= lastRow });
+    }
     if (req.action === "steps") {
       // Sent by an iPhone Shortcut. One row per day; the latest value for the day wins.
       var n = Number(req.steps);

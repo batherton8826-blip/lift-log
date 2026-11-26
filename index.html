@@ -418,8 +418,15 @@
     var pend = store.lifts.filter(function (r) { return !r.synced; });
     for (var i = 0; i < pend.length; i++) {
       var r = pend[i];
-      await api("append", { tab: "Lifts", row: [r.date, r.lift, r.weight, r.reps[0], r.reps[1], r.reps[2]] });
-      r.synced = true; saveStore();
+      var row = [r.date, r.lift, r.weight, r.reps[0], r.reps[1], r.reps[2]];
+      if (r.replace) {
+        try { await api("replace", { tab: "Lifts", row: row }); }
+        catch (e) {
+          // An older sheet script can't replace rows yet: add the corrected row instead (the latest row for a day counts).
+          if (/unknown action/.test(String(e && e.message))) await api("append", { tab: "Lifts", row: row }); else throw e;
+        }
+      } else await api("append", { tab: "Lifts", row: row });
+      r.synced = true; r.replace = false; saveStore();
     }
     pend = store.body.filter(function (r) { return !r.synced; });
     for (var j = 0; j < pend.length; j++) {
@@ -607,7 +614,8 @@
       h += '<div class="prev"><span class="lab">Previous session</span><p class="sub">No session logged yet.</p></div>';
     }
     var defW = prev ? prev.weight : "";
-    var defR = function () { return ""; };
+    // Start with last time's reps filled in (like the weight), so Save works straight away; change any that differ.
+    var defR = function (n) { return prev && prev.reps[n] != null ? prev.reps[n] : ""; };
     var phR = function (n) { return prev && prev.reps[n] != null ? prev.reps[n] : ""; };
     h += '<div class="entry">' +
       '<div class="field"><label for="w-' + id + '">Weight kg</label><input id="w-' + id + '" type="number" inputmode="decimal" step="0.5" min="0" value="' + esc(defW === "" ? "" : kg(defW)) + '"></div>';
@@ -1162,13 +1170,23 @@
     if (w == null || w < 0 || reps.some(function (r) { return r == null || r < 1 || !Number.isInteger(r); })) {
       setMsg(id, "Enter the weight (0 for bodyweight) and whole-number reps for all three sets.", "err"); render(); return;
     }
-    var before = liftInfo(name).prev;
-    store.lifts.push({ date: todayISO(), lift: name, weight: w, reps: reps, synced: false, seq: 1000000 + store.uid++ });
+    var today = todayISO(), key = name.toLowerCase();
+    // Saving the same lift again today corrects today's entry instead of adding a second one.
+    var same = store.lifts.filter(function (e) { return e.date === today && e.lift.toLowerCase() === key; });
+    var existing = same[same.length - 1] || null;
+    if (existing) {
+      store.lifts = store.lifts.filter(function (e) { return same.indexOf(e) < 0 || e === existing; });
+      var wasSynced = existing.synced || existing.replace;
+      existing.weight = w; existing.reps = reps; existing.synced = false;
+      if (wasSynced) existing.replace = true;
+    }
+    var before = existing ? store.lifts.filter(function (e) { return e.lift.toLowerCase() === key && e.date < today; }).sort(byDate).pop() || null : liftInfo(name).prev;
+    if (!existing) store.lifts.push({ date: today, lift: name, weight: w, reps: reps, synced: false, seq: 1000000 + store.uid++ });
     store.lifts.sort(byDate);
     saveStore();
     ui.scrollCel = true;
     clearTouched(["w-" + id, "r1-" + id, "r2-" + id, "r3-" + id]);
-    afterLocalSave(id, gainText(before, w, reps));
+    afterLocalSave(id, (existing ? "Today's " + name + " updated. " : "") + gainText(before, w, reps));
   }
 
   function saveBody() {
